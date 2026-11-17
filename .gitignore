@@ -1,13 +1,28 @@
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
+# Python virtual environment
 .venv/
+
+# Python generated files
 __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
 
+# Uploaded project source code
+storage/
+
+# IDE and operating system files
 .vscode/
 .DS_Store
 Thumbs.db
+# Local uploaded end-to-end test project
+/e2e-source-3/
+/e2e-source-3.zip
+
+# Generated scanner output
+/semgrep-test/semgrep-results.json

@@ -1,0 +1,19 @@
+
+rules:
+  - id: python.sql-injection.string-concatenation
+    languages:
+      - python
+    message: SQL query uses string concatenation and may be vulnerable to SQL injection.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: $INPUT
+    pattern-sinks:
+      - pattern: $CURSOR.execute($QUERY)
+    metadata:
+      category: security
+      cwe:
+        - "CWE-89: SQL Injection"
+      technology:
+        - python
+      confidence: LOW
