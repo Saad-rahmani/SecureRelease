@@ -20,6 +20,11 @@ storage/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Frontend dependencies and generated build output
+frontend/node_modules/
+frontend/dist/
+
 # Local uploaded end-to-end test project
 /e2e-source-3/
 /e2e-source-3.zip

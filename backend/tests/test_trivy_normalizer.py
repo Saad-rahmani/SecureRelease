@@ -103,8 +103,8 @@ def test_trivy_line_numbers_are_none(sample_trivy_report):
         ("HIGH", "HIGH"),
         ("MEDIUM", "MEDIUM"),
         ("LOW", "LOW"),
-        ("UNKNOWN", "UNKNOWN"),
-        ("unexpected", "UNKNOWN"),
+        ("UNKNOWN", None),
+        ("unexpected", None),
     ],
 )
 def test_normalizes_severity(
@@ -121,6 +121,18 @@ def test_normalizes_severity(
 
     assert finding["severity"] == expected
     assert finding["scanner_severity"] == scanner_severity.upper()
+
+
+def test_missing_severity_is_unclassified(sample_trivy_report):
+    vulnerability = (
+        sample_trivy_report["Results"][0]["Vulnerabilities"][0]
+    )
+    del vulnerability["Severity"]
+
+    finding = normalize_trivy_results(sample_trivy_report)[0]
+
+    assert finding["severity"] is None
+    assert finding["scanner_severity"] == "UNKNOWN"
 
 
 def test_empty_results_returns_empty_list():

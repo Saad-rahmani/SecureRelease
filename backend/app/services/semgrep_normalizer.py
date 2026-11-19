@@ -2,6 +2,14 @@
 from pathlib import PurePosixPath
 
 
+# SecureRelease severity policy for Semgrep findings.
+SEMGREP_SEVERITY_MAP = {
+    "ERROR": "HIGH",
+    "WARNING": "MEDIUM",
+    "INFO": "LOW",
+}
+
+
 def normalize_semgrep_results(
     scan_result: dict,
 ) -> list[dict]:
@@ -43,8 +51,12 @@ def normalize_semgrep_results(
         # Preserve the original scanner severity.
         scanner_severity = extra.get("severity")
 
-        # Severity policy will be implemented separately.
-        normalized_severity = None
+        # Convert Semgrep severity into SecureRelease severity.
+        normalized_severity = SEMGREP_SEVERITY_MAP.get(
+            scanner_severity.upper()
+            if isinstance(scanner_severity, str)
+            else ""
+        )
 
         # Generate a readable title from the rule identifier.
         title = (

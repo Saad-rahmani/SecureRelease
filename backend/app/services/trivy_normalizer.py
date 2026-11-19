@@ -7,7 +7,6 @@ SEVERITY_MAP = {
     "HIGH": "HIGH",
     "MEDIUM": "MEDIUM",
     "LOW": "LOW",
-    "UNKNOWN": "UNKNOWN",
 }
 
 
@@ -60,14 +59,17 @@ def normalize_trivy_results(scan_result: dict) -> list[dict]:
                     "is missing PkgName"
                 )
 
+            # Preserve the scanner's severity, using UNKNOWN
+            # when the scanner does not provide one.
+            raw_severity = vulnerability.get("Severity")
             scanner_severity = (
-                vulnerability.get("Severity") or "UNKNOWN"
-            ).upper()
-
-            normalized_severity = SEVERITY_MAP.get(
-                scanner_severity,
-                "UNKNOWN",
+                raw_severity.upper()
+                if isinstance(raw_severity, str) and raw_severity.strip()
+                else "UNKNOWN"
             )
+
+            # Unknown or unsupported values remain unclassified.
+            normalized_severity = SEVERITY_MAP.get(scanner_severity)
 
             title = (
                 vulnerability.get("Title")

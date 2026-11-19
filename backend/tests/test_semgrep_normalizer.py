@@ -44,9 +44,42 @@ def test_normalize_semgrep_finding(semgrep_result):
     assert finding["end_line"] == 9
     assert finding["end_column"] == 26
     assert finding["scanner_severity"] == "ERROR"
-    assert finding["severity"] is None
+    assert finding["severity"] == "HIGH"
     assert finding["cwe"] == ["CWE-89: SQL Injection"]
     assert finding["owasp"] == ["A03:2021 - Injection"]
+
+
+@pytest.mark.parametrize(
+    ("scanner_severity", "expected_severity"),
+    [
+        ("ERROR", "HIGH"),
+        ("WARNING", "MEDIUM"),
+        ("INFO", "LOW"),
+    ],
+)
+def test_normalize_semgrep_severity(
+    semgrep_result,
+    scanner_severity,
+    expected_severity,
+):
+    semgrep_result["results"][0]["extra"]["severity"] = scanner_severity
+
+    findings = normalize_semgrep_results(semgrep_result)
+
+    assert findings[0]["scanner_severity"] == scanner_severity
+    assert findings[0]["severity"] == expected_severity
+
+
+@pytest.mark.parametrize("scanner_severity", ["UNKNOWN", None])
+def test_unknown_semgrep_severity_remains_unclassified(
+    semgrep_result,
+    scanner_severity,
+):
+    semgrep_result["results"][0]["extra"]["severity"] = scanner_severity
+
+    findings = normalize_semgrep_results(semgrep_result)
+
+    assert findings[0]["severity"] is None
 
 
 def test_preserve_raw_finding(semgrep_result):
