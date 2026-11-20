@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 
 import {
@@ -67,6 +66,7 @@ function Overview() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
+  // Load dashboard data from the backend
   useEffect(() => {
     let cancelled = false
 
@@ -110,6 +110,7 @@ function Overview() {
     }
   }, [refreshKey])
 
+  // Manually refresh dashboard data
   function handleRefresh() {
     if (refreshing || loading) return
 
@@ -119,6 +120,7 @@ function Overview() {
 
   const { projects, scans, findings } = dashboard
 
+  // Dashboard metrics
   const completedScans = scans.filter(
     (scan) => scan.status.toLowerCase() === 'completed',
   ).length
@@ -127,6 +129,7 @@ function Overview() {
     (finding) => finding.severity?.toUpperCase() === 'CRITICAL',
   ).length
 
+  // Vulnerability severity distribution
   const severityCounts = severityConfig.map((severity) => ({
     ...severity,
     count: findings.filter(
@@ -140,6 +143,32 @@ function Overview() {
     1,
   )
 
+  // Scanner distribution
+  const scannerCounts = Object.entries(
+    findings.reduce<Record<string, number>>((counts, finding) => {
+      const scanner = finding.scanner.trim().toLowerCase() || 'unknown'
+      counts[scanner] = (counts[scanner] ?? 0) + 1
+      return counts
+    }, {}),
+  )
+    .map(([scanner, count]) => ({
+      name:
+        scanner === 'unknown'
+          ? 'Unknown'
+          : scanner.charAt(0).toUpperCase() + scanner.slice(1),
+      count,
+      percentage:
+        findings.length > 0 ? (count / findings.length) * 100 : 0,
+      color:
+        scanner === 'semgrep'
+          ? 'bg-blue-600'
+          : scanner === 'trivy'
+            ? 'bg-emerald-500'
+            : 'bg-slate-500',
+    }))
+    .sort((a, b) => b.count - a.count)
+
+  // Recent scans
   const recentScans = scans.slice(0, 3)
 
   const projectMap = new Map(
@@ -149,6 +178,131 @@ function Overview() {
   const getScanFindings = (scanId: number) =>
     findings.filter((finding) => finding.scan_id === scanId)
 
+  // Project security status based on the latest scan
+  const projectSecurityStatuses = projects
+    .map((project) => {
+      const projectScans = scans
+        .filter((scan) => scan.project_id === project.id)
+        .sort((a, b) => {
+          const dateDifference =
+            new Date(b.created_at).getTime() -
+            new Date(a.created_at).getTime()
+
+          return dateDifference || b.id - a.id
+        })
+
+      const latestScan = projectScans[0]
+
+      // Project has never been scanned
+      if (!latestScan) {
+        return {
+          project,
+          scan: null,
+          status: 'Not Scanned',
+          description: 'No security scans recorded',
+          findingCount: 0,
+          badgeStyle: 'bg-slate-100 text-slate-600',
+        }
+      }
+
+      const scanStatus = latestScan.status.toLowerCase()
+
+      // Scan is still queued or running
+      if (scanStatus === 'queued' || scanStatus === 'running') {
+        return {
+          project,
+          scan: latestScan,
+          status: 'Scan Pending',
+          description: 'Latest scan is not yet complete',
+          findingCount: 0,
+          badgeStyle: 'bg-blue-50 text-blue-700',
+        }
+      }
+
+      // Latest scan failed
+      if (scanStatus === 'failed') {
+        return {
+          project,
+          scan: latestScan,
+          status: 'Scan Failed',
+          description: 'Latest security scan failed',
+          findingCount: 0,
+          badgeStyle: 'bg-red-50 text-red-700',
+        }
+      }
+
+      // Handle unexpected scan status
+      if (scanStatus !== 'completed') {
+        return {
+          project,
+          scan: latestScan,
+          status: 'Scan Pending',
+          description: 'Latest scan status is unknown',
+          findingCount: 0,
+          badgeStyle: 'bg-amber-50 text-amber-700',
+        }
+      }
+
+      // Only findings from the latest completed scan are considered
+      const latestFindings = getScanFindings(latestScan.id)
+
+      const hasCritical = latestFindings.some(
+        (finding) => finding.severity?.toUpperCase() === 'CRITICAL',
+      )
+
+      const hasHigh = latestFindings.some(
+        (finding) => finding.severity?.toUpperCase() === 'HIGH',
+      )
+
+      // Critical risk
+      if (hasCritical) {
+        return {
+          project,
+          scan: latestScan,
+          status: 'Critical Risk',
+          description: 'Critical vulnerabilities detected',
+          findingCount: latestFindings.length,
+          badgeStyle: 'bg-red-50 text-red-700',
+        }
+      }
+
+      // High risk
+      if (hasHigh) {
+        return {
+          project,
+          scan: latestScan,
+          status: 'High Risk',
+          description: 'High-severity vulnerabilities detected',
+          findingCount: latestFindings.length,
+          badgeStyle: 'bg-orange-50 text-orange-700',
+        }
+      }
+
+      // Medium, low or unclassified findings
+      if (latestFindings.length > 0) {
+        return {
+          project,
+          scan: latestScan,
+          status: 'Findings Detected',
+          description: 'Review detected security findings',
+          findingCount: latestFindings.length,
+          badgeStyle: 'bg-amber-50 text-amber-700',
+        }
+      }
+
+      // Completed scan with no findings
+      return {
+        project,
+        scan: latestScan,
+        status: 'No Findings',
+        description: 'No findings in the latest completed scan',
+        findingCount: 0,
+        badgeStyle: 'bg-emerald-50 text-emerald-700',
+      }
+    })
+    .sort((a, b) => a.project.name.localeCompare(b.project.name))
+
+  // Scanner label for recent activity
   const getScannerLabel = (scanFindings: Finding[]) => {
     const scanners = [
       ...new Set(scanFindings.map((finding) => finding.scanner.toLowerCase())),
@@ -271,7 +425,7 @@ function Overview() {
             />
           </div>
 
-          {/* Lower dashboard sections */}
+          {/* Severity and recent activity */}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
 
             {/* Severity overview */}
@@ -404,10 +558,151 @@ function Overview() {
               </div>
             </section>
           </div>
+
+          {/* Scanner Distribution */}
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  Scanner Distribution
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Findings grouped by the scanner that detected them
+                </p>
+              </div>
+
+              <span className="text-xs font-medium text-slate-400">
+                {findings.length} total findings
+              </span>
+            </div>
+
+            {scannerCounts.length === 0 ? (
+              <div className="py-8 text-center">
+                <p className="text-sm font-medium text-slate-600">
+                  No scanner findings yet
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Scanner results will appear here after a scan is completed.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-6 space-y-5">
+                {scannerCounts.map((item) => (
+                  <div key={item.name}>
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium text-slate-700">
+                        {item.name}
+                      </span>
+
+                      <span className="text-sm font-semibold tabular-nums text-slate-800">
+                        {item.count}{' '}
+                        <span className="font-normal text-slate-400">
+                          ({item.percentage.toFixed(1)}%)
+                        </span>
+                      </span>
+                    </div>
+
+                    <div
+                      className="h-2.5 overflow-hidden rounded-full bg-slate-100"
+                      role="progressbar"
+                      aria-label={`${item.name} findings`}
+                      aria-valuemin={0}
+                      aria-valuemax={findings.length}
+                      aria-valuenow={item.count}
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all ${item.color}`}
+                        style={{ width: `${item.percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Project Security Status */}
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-200 px-5 py-5">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div>
+                  <h3 className="font-semibold text-slate-900">
+                    Project Security Status
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Security posture based on each project's latest scan
+                  </p>
+                </div>
+
+                <span className="text-xs font-medium text-slate-400">
+                  {projects.length} registered projects
+                </span>
+              </div>
+            </div>
+
+            {projectSecurityStatuses.length === 0 ? (
+              <div className="py-10 text-center">
+                <FolderKanban
+                  size={30}
+                  className="mx-auto text-slate-300"
+                />
+                <p className="mt-3 text-sm font-medium text-slate-600">
+                  No projects registered
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Register a project to view its security status.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {projectSecurityStatuses.map((item) => (
+                  <div
+                    key={item.project.id}
+                    className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-800">
+                        {item.project.name}
+                      </p>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Project #{item.project.id}
+                        {' · '}
+                        {item.scan
+                          ? `Latest scan #${item.scan.id}`
+                          : 'No scans recorded'}
+                      </p>
+
+                      <p className="mt-1 text-xs text-slate-400">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-4">
+                      <span className="text-xs text-slate-500">
+                        {item.scan
+                          ? `${item.findingCount} ${
+                              item.findingCount === 1
+                                ? 'finding'
+                                : 'findings'
+                            }`
+                          : '—'}
+                      </span>
+
+                      <span
+                        className={`rounded-full px-3 py-1.5 text-xs font-semibold ${item.badgeStyle}`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
   )
 }
-
 export default Overview
