@@ -1,6 +1,6 @@
 
 import apiRequest from './api'
-import type { Scan } from '../types/api'
+import type { Scan, ScanComparison } from '../types/api'
 
 export interface CreateScanData {
   project_id: number
@@ -31,4 +31,13 @@ export function executeScan(scanId: number): Promise<Scan> {
   return apiRequest<Scan>(`/scans/${scanId}/execute`, {
     method: 'POST',
   })
+}
+
+export function compareScans(
+  olderScanId: number,
+  newerScanId: number,
+): Promise<ScanComparison> {
+  return apiRequest<ScanComparison>(
+    `/scans/compare/${olderScanId}/${newerScanId}`,
+  )
 }

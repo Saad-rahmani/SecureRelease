@@ -61,3 +61,16 @@ export interface SourceUploadResponse {
   storage_path: string
   uploaded_at: string
 }
+export interface ScanComparison {
+  project_id: number
+  older_scan_id: number
+  newer_scan_id: number
+  new_count: number
+  fixed_count: number
+  persistent_count: number
+  new: Finding[]
+  fixed: Finding[]
+  persistent: Finding[]
+}
+
+export type ComparisonCategory = 'new' | 'fixed' | 'persistent'

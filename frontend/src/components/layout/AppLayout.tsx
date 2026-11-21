@@ -8,6 +8,7 @@ import Overview from '../../pages/Overview'
 import Projects from '../../pages/Projects'
 import Scans from '../../pages/Scans'
 import Findings from '../../pages/Findings'
+import Reports from '../../pages/Reports'
 
 function AppLayout() {
   const [activePage, setActivePage] = useState<Page>('Overview')
@@ -45,13 +46,15 @@ function AppLayout() {
           {activePage === 'Projects' && <Projects />}
           {activePage === 'Scans' && <Scans />}
           {activePage === 'Findings' && <Findings />}
+          {activePage === 'Reports' && <Reports />}
 
-          {!['Overview', 'Projects', 'Scans', 'Findings'].includes(activePage) && (
+          {activePage === 'Settings' && (
             <div className="flex min-h-[400px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white">
               <div className="text-center">
                 <h2 className="text-xl font-semibold text-slate-800">
-                  {activePage}
+                  Settings
                 </h2>
+
                 <p className="mt-2 text-sm text-slate-500">
                   This section is under development.
                 </p>
