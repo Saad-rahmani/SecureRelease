@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.core.database import Base, get_db
+from app.models.finding import Finding
 from app.models.project import Project
 from app.models.scan import Scan
 from app.models.source_version import SourceVersion
@@ -98,6 +99,52 @@ def create_queued_scan(db):
     db.refresh(scan)
 
     return scan
+
+
+def create_completed_scan(db, project_id):
+    scan = Scan(
+        project_id=project_id,
+        source_version_id=None,
+        status="completed",
+        started_at=datetime.now(timezone.utc),
+        completed_at=datetime.now(timezone.utc),
+    )
+
+    db.add(scan)
+    db.commit()
+    db.refresh(scan)
+
+    return scan
+
+
+def create_finding(
+    db,
+    scan_id,
+    rule_id="python.sql-injection",
+    file_path="src/app.py",
+    start_line=10,
+):
+    finding = Finding(
+        scan_id=scan_id,
+        scanner="semgrep",
+        rule_id=rule_id,
+        title="SQL Injection",
+        description="Potential SQL injection vulnerability",
+        severity="HIGH",
+        scanner_severity="ERROR",
+        file_path=file_path,
+        start_line=start_line,
+        start_column=5,
+        end_line=start_line,
+        end_column=25,
+        raw_finding={},
+    )
+
+    db.add(finding)
+    db.commit()
+    db.refresh(finding)
+
+    return finding
 
 
 def test_create_scan_with_valid_source_version(client, db):
@@ -331,3 +378,147 @@ def test_scanner_failure_returns_500_and_preserves_failed_status(
 
     db.refresh(scan)
     assert scan.status == "failed"
+
+
+# --------------------------------------------------
+# Scan comparison API tests
+# --------------------------------------------------
+
+
+def test_compare_completed_scans_successfully(client, db):
+    project = create_project(db)
+
+    older_scan = create_completed_scan(db, project.id)
+    newer_scan = create_completed_scan(db, project.id)
+
+    # Finding present in both scans.
+    create_finding(db, older_scan.id, rule_id="shared-rule")
+    create_finding(db, newer_scan.id, rule_id="shared-rule")
+
+    # Finding present only in the older scan.
+    create_finding(db, older_scan.id, rule_id="fixed-rule")
+
+    # Finding present only in the newer scan.
+    create_finding(db, newer_scan.id, rule_id="new-rule")
+
+    response = client.get(
+        f"/scans/compare/{older_scan.id}/{newer_scan.id}"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["project_id"] == project.id
+    assert data["older_scan_id"] == older_scan.id
+    assert data["newer_scan_id"] == newer_scan.id
+
+    assert data["new_count"] == 1
+    assert data["fixed_count"] == 1
+    assert data["persistent_count"] == 1
+
+    assert data["new"][0]["rule_id"] == "new-rule"
+    assert data["fixed"][0]["rule_id"] == "fixed-rule"
+    assert data["persistent"][0]["rule_id"] == "shared-rule"
+
+
+def test_compare_scan_against_itself_returns_400(client, db):
+    project = create_project(db)
+    scan = create_completed_scan(db, project.id)
+
+    response = client.get(
+        f"/scans/compare/{scan.id}/{scan.id}"
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Cannot compare a scan against itself."
+    )
+
+
+def test_compare_scans_from_different_projects_returns_400(
+    client,
+    db,
+):
+    first_project = create_project(db, "First Project")
+    second_project = create_project(db, "Second Project")
+
+    older_scan = create_completed_scan(db, first_project.id)
+    newer_scan = create_completed_scan(db, second_project.id)
+
+    response = client.get(
+        f"/scans/compare/{older_scan.id}/{newer_scan.id}"
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Both scans must belong to the same project."
+    )
+
+
+def test_compare_missing_older_scan_returns_404(client, db):
+    project = create_project(db)
+    newer_scan = create_completed_scan(db, project.id)
+
+    response = client.get(
+        f"/scans/compare/9999/{newer_scan.id}"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Older scan not found."
+
+
+def test_compare_missing_newer_scan_returns_404(client, db):
+    project = create_project(db)
+    older_scan = create_completed_scan(db, project.id)
+
+    response = client.get(
+        f"/scans/compare/{older_scan.id}/9999"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Newer scan not found."
+
+
+@pytest.mark.parametrize(
+    "older_status,newer_status,expected_detail",
+    [
+        (
+            "queued",
+            "completed",
+            "Older scan must be completed before comparison.",
+        ),
+        (
+            "completed",
+            "running",
+            "Newer scan must be completed before comparison.",
+        ),
+        (
+            "completed",
+            "failed",
+            "Newer scan must be completed before comparison.",
+        ),
+    ],
+)
+def test_compare_rejects_incomplete_scans(
+    client,
+    db,
+    older_status,
+    newer_status,
+    expected_detail,
+):
+    project = create_project(db)
+
+    older_scan = create_completed_scan(db, project.id)
+    newer_scan = create_completed_scan(db, project.id)
+
+    older_scan.status = older_status
+    newer_scan.status = newer_status
+    db.commit()
+
+    response = client.get(
+        f"/scans/compare/{older_scan.id}/{newer_scan.id}"
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == expected_detail

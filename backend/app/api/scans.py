@@ -3,10 +3,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.models.finding import Finding
 from app.models.project import Project
 from app.models.scan import Scan
 from app.models.source_version import SourceVersion
+from app.schemas.comparison import ScanComparisonResponse
+from app.schemas.finding import FindingResponse
 from app.schemas.scan import ScanCreate, ScanResponse
+from app.services.comparison_service import compare_findings
 from app.services.scan_orchestrator import (
     ScannerExecutionError,
     execute_security_scan,
@@ -111,6 +115,99 @@ def execute_scan(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc)
         ) from exc
+
+
+# Compare findings between two completed scans.
+@router.get(
+    "/compare/{older_scan_id}/{newer_scan_id}",
+    response_model=ScanComparisonResponse
+)
+def compare_scans(
+    older_scan_id: int,
+    newer_scan_id: int,
+    db: Session = Depends(get_db)
+):
+    if older_scan_id == newer_scan_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot compare a scan against itself."
+        )
+
+    older_scan = db.query(Scan).filter(
+        Scan.id == older_scan_id
+    ).first()
+
+    if older_scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Older scan not found."
+        )
+
+    newer_scan = db.query(Scan).filter(
+        Scan.id == newer_scan_id
+    ).first()
+
+    if newer_scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Newer scan not found."
+        )
+
+    if older_scan.project_id != newer_scan.project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Both scans must belong to the same project."
+        )
+
+    if older_scan.status != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Older scan must be completed before comparison."
+        )
+
+    if newer_scan.status != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Newer scan must be completed before comparison."
+        )
+
+    older_findings = db.query(Finding).filter(
+        Finding.scan_id == older_scan_id
+    ).order_by(
+        Finding.id.asc()
+    ).all()
+
+    newer_findings = db.query(Finding).filter(
+        Finding.scan_id == newer_scan_id
+    ).order_by(
+        Finding.id.asc()
+    ).all()
+
+    result = compare_findings(
+        older_findings=older_findings,
+        newer_findings=newer_findings
+    )
+
+    return ScanComparisonResponse(
+        project_id=older_scan.project_id,
+        older_scan_id=older_scan.id,
+        newer_scan_id=newer_scan.id,
+        new_count=len(result.new),
+        fixed_count=len(result.fixed),
+        persistent_count=len(result.persistent),
+        new=[
+            FindingResponse.model_validate(finding)
+            for finding in result.new
+        ],
+        fixed=[
+            FindingResponse.model_validate(finding)
+            for finding in result.fixed
+        ],
+        persistent=[
+            FindingResponse.model_validate(finding)
+            for finding in result.persistent
+        ]
+    )
 
 
 # Retrieve all scans.
