@@ -9,6 +9,7 @@ from app.models.project import Project
 from app.models.scan import Scan
 from app.models.finding import Finding
 from app.models.source_version import SourceVersion
+from app.models.application_settings import ApplicationSettings
 
 from app.scanners.semgrep import run_semgrep
 from app.scanners.trivy import run_trivy
@@ -22,6 +23,50 @@ STORAGE_ROOT = BASE_DIR / "storage"
 
 class ScannerExecutionError(Exception):
     """Raised when one or more scanners fail during a security scan."""
+
+
+def get_scanner_settings(db: Session) -> tuple[bool, bool]:
+    """
+    Retrieve the global scanner configuration.
+
+    If no settings record exists, both scanners are enabled by default
+    to preserve the existing application behavior.
+    """
+
+    settings = db.query(ApplicationSettings).filter(
+        ApplicationSettings.id == 1
+    ).first()
+
+    if settings is None:
+        return True, True
+
+    return settings.semgrep_enabled, settings.trivy_enabled
+
+
+def reject_scan(
+    db: Session,
+    scan_id: int,
+    reason: str,
+) -> None:
+    """Reject a queued scan and record its failure status."""
+
+    scan = db.query(Scan).filter(
+        Scan.id == scan_id
+    ).first()
+
+    if scan is None:
+        raise ValueError("Scan not found")
+
+    if scan.status != "queued":
+        raise ValueError(
+            f"Scan cannot be executed from status: {scan.status}"
+        )
+
+    scan.status = "failed"
+    scan.completed_at = datetime.now(timezone.utc)
+    db.commit()
+
+    raise ValueError(reason)
 
 
 def resolve_source_directory(source_version: SourceVersion) -> Path:
@@ -112,6 +157,13 @@ def _execute_scanners(
     Successful scanner findings are committed separately so that
     another scanner's failure cannot erase them.
     """
+
+    if not scanners:
+        reject_scan(
+            db,
+            scan_id,
+            "No security scanners are enabled. Enable at least one scanner in Settings.",
+        )
 
     scan = db.query(Scan).filter(
         Scan.id == scan_id
@@ -220,7 +272,17 @@ def execute_semgrep_scan(
     Execute Semgrep only.
 
     Retained for backward compatibility with existing callers.
+    The saved global setting is still enforced.
     """
+
+    semgrep_enabled, _ = get_scanner_settings(db)
+
+    if not semgrep_enabled:
+        reject_scan(
+            db,
+            scan_id,
+            "Semgrep is disabled in application Settings.",
+        )
 
     return _execute_scanners(
         db=db,
@@ -240,21 +302,32 @@ def execute_security_scan(
     db: Session,
     scan_id: int,
 ) -> Scan:
-    """Execute Semgrep and Trivy against the same source version."""
+    """Execute the scanners enabled in application Settings."""
 
-    return _execute_scanners(
-        db=db,
-        scan_id=scan_id,
-        scanners=[
+    semgrep_enabled, trivy_enabled = get_scanner_settings(db)
+
+    scanners = []
+
+    if semgrep_enabled:
+        scanners.append(
             (
                 "semgrep",
                 run_semgrep,
                 normalize_semgrep_results,
-            ),
+            )
+        )
+
+    if trivy_enabled:
+        scanners.append(
             (
                 "trivy",
                 run_trivy,
                 normalize_trivy_results,
-            ),
-        ],
+            )
+        )
+
+    return _execute_scanners(
+        db=db,
+        scan_id=scan_id,
+        scanners=scanners,
     )

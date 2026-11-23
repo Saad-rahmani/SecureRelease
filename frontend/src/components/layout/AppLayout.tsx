@@ -9,9 +9,23 @@ import Projects from '../../pages/Projects'
 import Scans from '../../pages/Scans'
 import Findings from '../../pages/Findings'
 import Reports from '../../pages/Reports'
+import Settings from '../../pages/Settings'
+
+import {
+  getSettings,
+  updateSettings,
+  type ApplicationSettings,
+  type ApplicationSettingsUpdate,
+} from '../../services/settings'
 
 function AppLayout() {
   const [activePage, setActivePage] = useState<Page>('Overview')
+
+  const [settings, setSettings] =
+    useState<ApplicationSettings | null>(null)
+
+  const [loadingSettings, setLoadingSettings] = useState(true)
+  const [settingsError, setSettingsError] = useState('')
 
   useEffect(() => {
     const handleNavigateToScans = () => {
@@ -31,11 +45,46 @@ function AppLayout() {
     }
   }, [])
 
+  useEffect(() => {
+    async function loadApplicationSettings() {
+      try {
+        setLoadingSettings(true)
+        setSettingsError('')
+
+        const result = await getSettings()
+        setSettings(result)
+      } catch (err) {
+        setSettingsError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load application settings.',
+        )
+      } finally {
+        setLoadingSettings(false)
+      }
+    }
+
+    loadApplicationSettings()
+  }, [])
+
+  async function handleUpdateSettings(
+    updates: ApplicationSettingsUpdate,
+  ): Promise<ApplicationSettings> {
+    const updatedSettings = await updateSettings(updates)
+
+    setSettings(updatedSettings)
+    setSettingsError('')
+
+    return updatedSettings
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Sidebar
         activePage={activePage}
         onNavigate={setActivePage}
+        settings={settings}
+        loadingSettings={loadingSettings}
       />
 
       <div className="min-h-screen pl-[250px]">
@@ -49,17 +98,19 @@ function AppLayout() {
           {activePage === 'Reports' && <Reports />}
 
           {activePage === 'Settings' && (
-            <div className="flex min-h-[400px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white">
-              <div className="text-center">
-                <h2 className="text-xl font-semibold text-slate-800">
-                  Settings
-                </h2>
+            <>
+              {settingsError && (
+                <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                  Unable to load application settings: {settingsError}
+                </div>
+              )}
 
-                <p className="mt-2 text-sm text-slate-500">
-                  This section is under development.
-                </p>
-              </div>
-            </div>
+              <Settings
+                settings={settings}
+                loading={loadingSettings}
+                onUpdate={handleUpdateSettings}
+              />
+            </>
           )}
         </main>
       </div>

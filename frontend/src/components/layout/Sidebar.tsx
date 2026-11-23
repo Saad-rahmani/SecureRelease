@@ -10,6 +10,8 @@ import {
   ChevronLeft,
 } from 'lucide-react'
 
+import type { ApplicationSettings } from '../../services/settings'
+
 export type Page =
   | 'Overview'
   | 'Projects'
@@ -21,6 +23,8 @@ export type Page =
 interface SidebarProps {
   activePage: Page
   onNavigate: (page: Page) => void
+  settings: ApplicationSettings | null
+  loadingSettings: boolean
 }
 
 const navigation = [
@@ -32,7 +36,46 @@ const navigation = [
   { name: 'Settings', icon: Settings },
 ] as const
 
-function Sidebar({ activePage, onNavigate }: SidebarProps) {
+function Sidebar({
+  activePage,
+  onNavigate,
+  settings,
+  loadingSettings,
+}: SidebarProps) {
+  const semgrepEnabled = settings?.semgrep_enabled ?? false
+  const trivyEnabled = settings?.trivy_enabled ?? false
+
+  const enabledCount =
+    Number(semgrepEnabled) + Number(trivyEnabled)
+
+  let engineStatus = 'Settings unavailable'
+  let statusColor = 'bg-red-400'
+  let engineDescription = 'Unable to load scanner configuration'
+
+  if (loadingSettings) {
+    engineStatus = 'Loading configuration'
+    statusColor = 'bg-amber-400'
+    engineDescription = 'Checking security scanners'
+  } else if (settings) {
+    if (enabledCount === 2) {
+      engineStatus = 'Both scanners enabled'
+      statusColor = 'bg-emerald-400'
+      engineDescription = 'Semgrep & Trivy active'
+    } else if (semgrepEnabled) {
+      engineStatus = 'Semgrep enabled'
+      statusColor = 'bg-emerald-400'
+      engineDescription = 'Trivy disabled'
+    } else if (trivyEnabled) {
+      engineStatus = 'Trivy enabled'
+      statusColor = 'bg-emerald-400'
+      engineDescription = 'Semgrep disabled'
+    } else {
+      engineStatus = 'No scanners enabled'
+      statusColor = 'bg-red-400'
+      engineDescription = 'Security scans are blocked'
+    }
+  }
+
   return (
     <aside className="fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col border-r border-slate-800 bg-[#111827] text-slate-300">
 
@@ -90,14 +133,18 @@ function Sidebar({ activePage, onNavigate }: SidebarProps) {
       <div className="mt-auto border-t border-slate-800 p-5">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            <span className={`h-2 w-2 rounded-full ${statusColor}`} />
             <span className="text-xs font-medium text-slate-300">
               Security engine
             </span>
           </div>
 
-          <p className="mt-2 text-[11px] text-slate-500">
-            Semgrep & Trivy configured
+          <p className="mt-2 text-xs font-medium text-slate-300">
+            {engineStatus}
+          </p>
+
+          <p className="mt-1 text-[11px] text-slate-500">
+            {engineDescription}
           </p>
         </div>
 

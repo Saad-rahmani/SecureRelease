@@ -7,6 +7,7 @@ from app.api.scans import router as scans_router
 from app.api.findings import router as findings_router
 from app.api.uploads import router as uploads_router
 from app.api.reports import router as reports_router
+from app.api.application_settings import router as settings_router
 
 
 app = FastAPI(
@@ -44,3 +45,4 @@ app.include_router(scans_router)
 app.include_router(findings_router)
 app.include_router(uploads_router)
 app.include_router(reports_router)
+app.include_router(settings_router)

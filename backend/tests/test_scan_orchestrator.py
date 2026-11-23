@@ -10,6 +10,7 @@ from app.models.project import Project
 from app.models.scan import Scan
 from app.models.finding import Finding
 from app.models.source_version import SourceVersion
+from app.models.application_settings import ApplicationSettings
 from app.services import scan_orchestrator
 
 
@@ -144,8 +145,21 @@ def fake_trivy_result():
     }
 
 
+def save_scanner_settings(db, semgrep_enabled, trivy_enabled):
+    settings = ApplicationSettings(
+        id=1,
+        semgrep_enabled=semgrep_enabled,
+        trivy_enabled=trivy_enabled,
+    )
+
+    db.add(settings)
+    db.commit()
+
+    return settings
+
+
 # ---------------------------------------------------------
-# Existing tests
+# Existing tests: scan creation and validation
 # ---------------------------------------------------------
 
 
@@ -209,6 +223,11 @@ def test_reject_source_version_from_another_project(db, project):
             project.id,
             source.id,
         )
+
+
+# ---------------------------------------------------------
+# Existing tests: Semgrep-only workflow
+# ---------------------------------------------------------
 
 
 def test_execute_semgrep_scan_success(
@@ -366,7 +385,7 @@ def test_reject_source_path_outside_storage(
 
 
 # ---------------------------------------------------------
-# New tests: combined Semgrep + Trivy workflow
+# Existing tests: combined Semgrep + Trivy workflow
 # ---------------------------------------------------------
 
 
@@ -390,6 +409,7 @@ def test_execute_security_scan_success(
         "run_semgrep",
         fake_semgrep,
     )
+
     monkeypatch.setattr(
         scan_orchestrator,
         "run_trivy",
@@ -433,6 +453,7 @@ def test_execute_security_scan_trivy_failure_preserves_semgrep_findings(
         "run_semgrep",
         fake_semgrep,
     )
+
     monkeypatch.setattr(
         scan_orchestrator,
         "run_trivy",
@@ -477,6 +498,7 @@ def test_execute_security_scan_semgrep_failure_preserves_trivy_findings(
         "run_semgrep",
         failing_semgrep,
     )
+
     monkeypatch.setattr(
         scan_orchestrator,
         "run_trivy",
@@ -521,6 +543,7 @@ def test_execute_security_scan_both_scanners_fail(
         "run_semgrep",
         failing_semgrep,
     )
+
     monkeypatch.setattr(
         scan_orchestrator,
         "run_trivy",
@@ -546,3 +569,194 @@ def test_execute_security_scan_both_scanners_fail(
     ).all()
 
     assert len(findings) == 0
+
+
+# ---------------------------------------------------------
+# New tests: saved scanner configuration
+# ---------------------------------------------------------
+
+
+def test_semgrep_enabled_trivy_disabled(
+    db,
+    queued_scan,
+    monkeypatch,
+):
+    save_scanner_settings(
+        db,
+        semgrep_enabled=True,
+        trivy_enabled=False,
+    )
+
+    calls = []
+
+    def fake_semgrep(source_dir):
+        calls.append("semgrep")
+        return fake_semgrep_result()
+
+    def fake_trivy(source_dir):
+        calls.append("trivy")
+        return fake_trivy_result()
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_semgrep",
+        fake_semgrep,
+    )
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_trivy",
+        fake_trivy,
+    )
+
+    completed_scan = scan_orchestrator.execute_security_scan(
+        db,
+        queued_scan.id,
+    )
+
+    assert completed_scan.status == "completed"
+    assert calls == ["semgrep"]
+
+    findings = db.query(Finding).filter(
+        Finding.scan_id == queued_scan.id
+    ).all()
+
+    assert len(findings) == 1
+    assert findings[0].scanner == "semgrep"
+
+
+def test_semgrep_disabled_trivy_enabled(
+    db,
+    queued_scan,
+    monkeypatch,
+):
+    save_scanner_settings(
+        db,
+        semgrep_enabled=False,
+        trivy_enabled=True,
+    )
+
+    calls = []
+
+    def fake_semgrep(source_dir):
+        calls.append("semgrep")
+        return fake_semgrep_result()
+
+    def fake_trivy(source_dir):
+        calls.append("trivy")
+        return fake_trivy_result()
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_semgrep",
+        fake_semgrep,
+    )
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_trivy",
+        fake_trivy,
+    )
+
+    completed_scan = scan_orchestrator.execute_security_scan(
+        db,
+        queued_scan.id,
+    )
+
+    assert completed_scan.status == "completed"
+    assert calls == ["trivy"]
+
+    findings = db.query(Finding).filter(
+        Finding.scan_id == queued_scan.id
+    ).all()
+
+    assert len(findings) == 1
+    assert findings[0].scanner == "trivy"
+
+
+def test_both_scanners_disabled_rejects_scan(
+    db,
+    queued_scan,
+    monkeypatch,
+):
+    save_scanner_settings(
+        db,
+        semgrep_enabled=False,
+        trivy_enabled=False,
+    )
+
+    calls = []
+
+    def fake_semgrep(source_dir):
+        calls.append("semgrep")
+        return fake_semgrep_result()
+
+    def fake_trivy(source_dir):
+        calls.append("trivy")
+        return fake_trivy_result()
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_semgrep",
+        fake_semgrep,
+    )
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_trivy",
+        fake_trivy,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="No security scanners are enabled",
+    ):
+        scan_orchestrator.execute_security_scan(
+            db,
+            queued_scan.id,
+        )
+
+    db.refresh(queued_scan)
+
+    assert queued_scan.status == "failed"
+    assert queued_scan.completed_at is not None
+    assert calls == []
+
+
+def test_legacy_semgrep_scan_respects_disabled_setting(
+    db,
+    queued_scan,
+    monkeypatch,
+):
+    save_scanner_settings(
+        db,
+        semgrep_enabled=False,
+        trivy_enabled=True,
+    )
+
+    calls = []
+
+    def fake_semgrep(source_dir):
+        calls.append("semgrep")
+        return fake_semgrep_result()
+
+    monkeypatch.setattr(
+        scan_orchestrator,
+        "run_semgrep",
+        fake_semgrep,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Semgrep is disabled",
+    ):
+        scan_orchestrator.execute_semgrep_scan(
+            db,
+            queued_scan.id,
+        )
+
+    db.refresh(queued_scan)
+
+    assert queued_scan.status == "failed"
+    assert queued_scan.completed_at is not None
+    assert calls == []
