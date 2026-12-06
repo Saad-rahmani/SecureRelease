@@ -263,3 +263,14 @@ SecureRelease/
        Findings  Comparison   Reports
 
                               HTML/PDF
+
+
+## Application Screenshots
+
+### Security Dashboard
+
+The SecureRelease dashboard provides an overview of registered projects, completed security scans, vulnerability severity, scanner distribution, and recent security activity.
+
+![SecureRelease Dashboard](docs/screenshots/dashboard.png)
+
+*Current development build — dashboard data reflects the local development environment.*
